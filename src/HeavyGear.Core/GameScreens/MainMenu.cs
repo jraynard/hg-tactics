@@ -34,10 +34,11 @@ namespace HeavyGear.GameScreens
                 new Rectangle(80, 455, 150, 30),
                 new Rectangle(80, 500, 150, 30),
                 new Rectangle(80, 545, 160, 30),
-                new Rectangle(80, 590, 160, 30)
+                new Rectangle(80, 590, 160, 30),
+                new Rectangle(80, 635, 160, 30)
             };
 
-        const int NumberOfButtons = 5;
+        const int NumberOfButtons = 6;
 
         /// <summary>
         /// The amount of time idle at the menu before returning to the splash screen
@@ -141,6 +142,12 @@ namespace HeavyGear.GameScreens
                 BaseGame.YToRes(ButtonRects[4].Y + 6),
                 "Map Editor");
 
+            // Draw label for Skirmish button (not baked into menu texture)
+            TextureFont.WriteText(
+                BaseGame.ResolutionRect.X + BaseGame.XToRes(75),
+                BaseGame.YToRes(ButtonRects[5].Y + 6),
+                "Skirmish");
+
             if (!ignoreMouse && mouseIsOverButton >= 0)
                 selectedButton = mouseIsOverButton;
             else if (selectionTimeOut > 200)
@@ -195,6 +202,10 @@ namespace HeavyGear.GameScreens
                     case 4:
                         //Map Editor
                         HeavyGearManager.AddGameScreen(new EditorScreen());
+                        break;
+                    case 5:
+                        //Skirmish - single-player vertical slice
+                        HeavyGearManager.AddGameScreen(new CutsceneScreen(Dialogue.SkirmishIntro, EncounterSetup.StartBossGearSkirmish));
                         break;
                 }
             }

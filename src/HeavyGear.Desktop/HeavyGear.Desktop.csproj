@@ -26,6 +26,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>Content/Maps/Oasis.xml</Link>
     </None>
+    <None Include="$(MSBuildThisFileDirectory)/../../Content/Maps/BossGearSkirmish.xml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>Content/Maps/BossGearSkirmish.xml</Link>
+    </None>
   </ItemGroup>
 
   <ItemGroup>

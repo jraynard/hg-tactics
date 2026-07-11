@@ -759,6 +759,9 @@ namespace HeavyGear.GameLogic
 
                 HitTarget = true;
 
+                HeavyGearManager.Player(PlayerIndex).RecordDamageDealt(totalDamage);
+                HeavyGearManager.Player(target.PlayerIndex).RecordDamageTaken(totalDamage);
+
                 int effectiveArmor = target.Armor;
 
                 if (target.ReinforcedFrontArmor > 0)
@@ -932,6 +935,9 @@ namespace HeavyGear.GameLogic
                 // TODO : play hit sound
                 HitTarget = true;
                 int totalDamage = effectiveDamage * marginOfSuccess;
+
+                HeavyGearManager.Player(PlayerIndex).RecordDamageDealt(totalDamage);
+                HeavyGearManager.Player(target.PlayerIndex).RecordDamageTaken(totalDamage);
 
                 HeavyGearManager.MessageLogAdd(Name + " hits " + target.Name + " for " + totalDamage.ToString() + " damage");
 

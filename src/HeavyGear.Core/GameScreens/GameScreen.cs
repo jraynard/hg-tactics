@@ -127,6 +127,10 @@ namespace HeavyGear.GameScreens
         /// </summary>
         bool inputTimeOut = false;
         /// <summary>
+        /// Guards against pushing ResultScreen more than once while GameOver stays true
+        /// </summary>
+        bool resultScreenPushed = false;
+        /// <summary>
         /// If true will display a list of actions for the selected unit
         /// </summary>
         bool showActionMenu = false;
@@ -783,33 +787,14 @@ namespace HeavyGear.GameScreens
             #region Game Over
             if (HeavyGearManager.GameOver)
             {
-                //display game over screen
-
-                TextureFont.WriteText(BaseGame.XToRes(500), BaseGame.YToRes(310), "Player " + (HeavyGearManager.PlayerWon + 1) + " Wins!!");
-
-                if (!inputTimeOut)
+                if (!resultScreenPushed)
                 {
-                    if (Input.GamePadBackJustPressed || Input.KeyboardEscapeJustPressed ||
-                            Input.GamePadAJustPressed ||
-                            Input.GamePadBJustPressed ||
-                            Input.GamePadXJustPressed ||
-                            Input.GamePadXJustPressed ||
-                            Input.KeyboardSpaceJustPressed ||
-                            Input.MouseLeftButtonJustPressed ||
-                            Input.MouseRightButtonJustPressed
-                        )
-                    {
-                        // Stop sounds
-                        //Sound.StopGearSound()
-
-                        // Play menu music again
-                        //Sound.Play(Sound.Sounds.MenuMusic);
-
-                        // Return to menu
-                        HeavyGearManager.ReturnToMenu();
-                    }
-                    return false;
+                    resultScreenPushed = true;
+                    GameResultStats stats = GameResultStats.Capture();
+                    HeavyGearManager.AddGameScreen(new ResultScreen(stats));
                 }
+
+                return false;
             }
             #endregion
 

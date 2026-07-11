@@ -1194,11 +1194,13 @@ namespace HeavyGear.GameLogic
         #endregion
 
         #region Attack
-        public virtual void Attack(Unit target) 
+        public virtual void Attack(Unit target)
         {
             attacking = true;
             StartAnimation(AnimationType.Fire);
             targetedUnit = target;
+
+            HeavyGearManager.Player(playerIndex).RecordShotFired();
         }
         #endregion
 
@@ -1282,6 +1284,7 @@ namespace HeavyGear.GameLogic
             destroyed = true;
 
             HeavyGearManager.Player(playerIndex).Squads[squadIndex].MoraleCheck(true);
+            HeavyGearManager.Player(playerIndex).RecordUnitLost();
         }
         #endregion
 

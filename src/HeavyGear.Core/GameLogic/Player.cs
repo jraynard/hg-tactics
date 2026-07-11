@@ -45,7 +45,30 @@ namespace HeavyGear.GameLogic
         private int armyIndex = 0;
         private string name;
         private bool ready;
+        private bool isAIControlled;
+        private int damageDealt;
+        private int damageTaken;
+        private int unitsLost;
+        private int shotsFired;
+        private int shotsHit;
         private List<(int unitIndex, DamageType damage, int infDamage)> pendingDamages = new List<(int, DamageType, int)>();
+
+        public bool IsAIControlled
+        {
+            get { return isAIControlled; }
+            set { isAIControlled = value; }
+        }
+
+        public int DamageDealt => damageDealt;
+        public int DamageTaken => damageTaken;
+        public int UnitsLost => unitsLost;
+        public int ShotsFired => shotsFired;
+        public int ShotsHit => shotsHit;
+
+        public void RecordDamageDealt(int amount) => damageDealt += amount;
+        public void RecordDamageTaken(int amount) { damageTaken += amount; shotsHit++; }
+        public void RecordShotFired() => shotsFired++;
+        public void RecordUnitLost() => unitsLost++;
 
         public bool Ready
         {

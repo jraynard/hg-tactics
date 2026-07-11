@@ -452,6 +452,9 @@ namespace HeavyGear.GameLogic
 
                             HitTarget = true;
 
+                            HeavyGearManager.Player(PlayerIndex).RecordDamageDealt(totalDamage);
+                            HeavyGearManager.Player(target.PlayerIndex).RecordDamageTaken(totalDamage);
+
                             //armor degradation
                             if (damage == DamageType.Heavy)
                             {
@@ -601,6 +604,10 @@ namespace HeavyGear.GameLogic
 
                         HitTarget = true;
                         int totalDamage = effectiveDamage * marginOfSuccess;
+
+                        HeavyGearManager.Player(PlayerIndex).RecordDamageDealt(totalDamage);
+                        HeavyGearManager.Player(target.PlayerIndex).RecordDamageTaken(totalDamage);
+
                         if (weapon.AntiInfantry && (weapon.WeaponType == WeaponType.GrenadeLauncher || weapon.WeaponType == WeaponType.Grenade))
                             target.ApplyAreaEffectDamage(totalDamage);
                         else

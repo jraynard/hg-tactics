@@ -402,7 +402,11 @@ namespace HeavyGear
                 if (!transport.IsConnected)
                 {
                     foreach (Player player in players)
+                    {
                         player.UpdateLocal();
+                        if (player.IsAIControlled)
+                            AIController.Update(player);
+                    }
                 }
 
                 if (camera.IsChanged)
