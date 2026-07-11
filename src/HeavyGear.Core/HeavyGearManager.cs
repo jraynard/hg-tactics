@@ -776,7 +776,10 @@ namespace HeavyGear
             }
 
             // Handle current screen
-            if (gameScreens.Peek().Render())
+            var __topScreen = gameScreens.Peek();
+            bool __result = __topScreen.Render();
+            Console.Error.WriteLine("DIAG top=" + __topScreen.GetType().Name + " result=" + __result + " stackCount=" + gameScreens.Count);
+            if (__result)
             {
                 if (gameScreens.Count == 0)
                 {

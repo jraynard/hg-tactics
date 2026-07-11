@@ -68,8 +68,13 @@ namespace HeavyGear.GameScreens
 
             if (Input.KeyboardEscapeJustPressed)
             {
+                // Push the encounter screen and stay put underneath it -- this
+                // screen's own Render() won't run again while GameScreen is on
+                // top. Returning true here would instead pop the screen that
+                // onComplete() just pushed (AddGameScreen always pops the
+                // current stack top, not "this" screen specifically).
                 Finish();
-                return true;
+                return false;
             }
 
             if (!completed &&
@@ -81,10 +86,7 @@ namespace HeavyGear.GameScreens
                 lineTimeMs = 0;
 
                 if (currentLine >= lines.Length)
-                {
                     Finish();
-                    return true;
-                }
             }
 
             return false;

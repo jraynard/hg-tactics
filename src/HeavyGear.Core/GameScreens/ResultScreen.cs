@@ -57,8 +57,12 @@ namespace HeavyGear.GameScreens
                 Input.MouseLeftButtonJustPressed || Input.MouseRightButtonJustPressed ||
                 Input.KeyboardSpaceJustPressed || Input.KeyboardEscapeJustPressed)
             {
+                // ReturnToMenu() clears the stack and pushes a fresh MainMenu;
+                // returning true here would instead pop that fresh MainMenu
+                // (AddGameScreen/Clear+Push always act on the current stack
+                // top, not "this" screen specifically).
                 HeavyGearManager.ReturnToMenu();
-                return true;
+                return false;
             }
 
             return false;
