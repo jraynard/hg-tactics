@@ -13,6 +13,12 @@ namespace HeavyGear.Net
         bool IsConnected { get; }
         int PlayerCount { get; }
 
+        /// <summary>
+        /// This transport's own assigned player index (0 for the host; for a
+        /// client, -1 until the host's join handshake assigns one).
+        /// </summary>
+        int LocalPlayerIndex { get; }
+
         /// <summary>Raised when a remote player joins. Args: (playerIndex, displayName)</summary>
         event Action<int, string> PlayerJoined;
 

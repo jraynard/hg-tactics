@@ -384,6 +384,17 @@ namespace HeavyGear
             if (transport.IsConnected)
             {
                 UpdateNetworkSession(gameTime);
+
+                // Self-heals localPlayer if EnsurePlayerSlot ran before this
+                // client's own assigned index was known (see LiteNetLibTransport's
+                // assign-index/roster-count handshake ordering).
+                if (localPlayer == null &&
+                    transport.LocalPlayerIndex >= 0 &&
+                    players != null &&
+                    transport.LocalPlayerIndex < players.Length)
+                {
+                    localPlayer = players[transport.LocalPlayerIndex];
+                }
             }
 
             if (InGame)
@@ -557,7 +568,49 @@ namespace HeavyGear
         {
             transport = newTransport;
             transport.PacketReceived += OnPacketReceived;
+            transport.PlayerJoined += OnTransportPlayerJoined;
             transport.SessionEnded += () => { transport = NullTransport.Instance; };
+
+            // The host knows synchronously that it is player 0 -- no need to wait
+            // for a join event, which never fires for the host's own seat.
+            if (transport.IsHost)
+                EnsurePlayerSlot(0);
+        }
+
+        /// <summary>
+        /// Fired when the transport learns of a player occupying a given seat
+        /// (a remote peer connecting, for the host; this client's own assigned
+        /// index or a roster-size update, for a client). See EnsurePlayerSlot.
+        /// </summary>
+        private static void OnTransportPlayerJoined(int playerIndex, string displayName)
+        {
+            EnsurePlayerSlot(playerIndex);
+        }
+
+        /// <summary>
+        /// Ensures players[] has a Player object at playerIndex (creating
+        /// placeholders for any lower, still-unknown seats too), and updates
+        /// localPlayer if this seat is the transport's own assigned index.
+        /// </summary>
+        private static void EnsurePlayerSlot(int playerIndex)
+        {
+            if (playerIndex < 0)
+                return;
+
+            int oldLength = players?.Length ?? 0;
+            if (oldLength <= playerIndex)
+            {
+                Array.Resize(ref players, playerIndex + 1);
+                for (int i = oldLength; i <= playerIndex; i++)
+                    players[i] ??= new Player(i, "Player " + (i + 1));
+            }
+            else
+            {
+                players[playerIndex] ??= new Player(playerIndex, "Player " + (playerIndex + 1));
+            }
+
+            if (playerIndex == transport.LocalPlayerIndex)
+                localPlayer = players[playerIndex];
         }
 
         public static void EndSession()
@@ -692,6 +745,7 @@ namespace HeavyGear
             map = null;
             currentTurn = 0;
             players = null;
+            localPlayer = null;
             transport?.Dispose();
             transport = NullTransport.Instance;
 

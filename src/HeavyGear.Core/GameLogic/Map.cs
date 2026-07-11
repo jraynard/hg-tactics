@@ -82,7 +82,6 @@ namespace HeavyGear.GameLogic
         private Rectangle visibleBackground;
         private Vector2 scaleValue = Vector2.One;
         private Point textureScale = Point.Zero;
-        private float zoomValue = 1.0f;
 
         private bool visibilityChanged = true;
 
@@ -277,7 +276,7 @@ namespace HeavyGear.GameLogic
         {
             get
             {
-                return zoomValue;
+                return BaseGame.ZoomValue;
             }
         }
 
@@ -342,11 +341,13 @@ namespace HeavyGear.GameLogic
         #region Load
         public void Load(XmlDocument doc)
         {
+            // InnerText (not InnerXml) so XML entities written by Save()'s EscapeXml
+            // (e.g. "&amp;") round-trip back to the original text (e.g. "&").
             XmlNodeList nameNode = doc.GetElementsByTagName("Name");
-            name = nameNode[0].InnerXml;
+            name = nameNode[0].InnerText;
 
             XmlNodeList descriptionNode = doc.GetElementsByTagName("Description");
-            description = descriptionNode[0].InnerXml;
+            description = descriptionNode[0].InnerText;
 
             XmlNodeList threatValueNode = doc.GetElementsByTagName("ThreatValue");
             threatValue = Convert.ToInt32(threatValueNode[0].InnerXml);
@@ -392,6 +393,24 @@ namespace HeavyGear.GameLogic
 
         #region Save
         /// <summary>
+        /// Escapes text going into a hand-built XML string (see Save()) so that
+        /// map names/descriptions containing &amp;, &lt;, &gt; or quotes don't
+        /// produce invalid XML that Load() then fails to parse.
+        /// </summary>
+        private static string EscapeXml(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return value;
+
+            return value
+                .Replace("&", "&amp;")
+                .Replace("<", "&lt;")
+                .Replace(">", "&gt;")
+                .Replace("\"", "&quot;")
+                .Replace("'", "&apos;");
+        }
+
+        /// <summary>
         /// Saves the map as an xml file, used with editor
         /// </summary>
         /// <param name="fileName"></param>
@@ -401,9 +420,9 @@ namespace HeavyGear.GameLogic
             XmlDocument xmlDoc = new XmlDocument();
             sb.Append("<Grid>");
 
-            sb.Append("\t<Name>" + name + "</Name>");
+            sb.Append("\t<Name>" + EscapeXml(name) + "</Name>");
 
-            sb.Append("\t<Description>" + description + "</Description>");
+            sb.Append("\t<Description>" + EscapeXml(description) + "</Description>");
 
             sb.Append("\t<ThreatValue>" + threatValue + "</ThreatValue>");
 
@@ -476,6 +495,7 @@ namespace HeavyGear.GameLogic
         /// </summary>
         private void DetermineVisibility()
         {
+            float zoomValue = BaseGame.ZoomValue;
             Vector2 cameraPositionValue = HeavyGearManager.Camera.Position;
 
             origin.X = cameraPositionValue.X - BaseGame.Width / 2;
@@ -622,6 +642,7 @@ namespace HeavyGear.GameLogic
             //The area in view at the moment
             background.RenderOnScreen(renderRect, visibleBackground);
 
+            float zoomValue = BaseGame.ZoomValue;
             Rectangle tileRect = new Rectangle(0, 0, (int)(BaseGame.TileWidth / zoomValue), (int)(BaseGame.TileHeight / zoomValue + 2));
 
             int tilesWidth = visibleTiles.X + visibleTiles.Width;
@@ -832,13 +853,31 @@ namespace HeavyGear.GameLogic
         public List<HexTile> GetArea(Point startPoint, int range)
         {
             List<HexTile> area = new List<HexTile>();
-            
+
             area.Add(GetTile(startPoint));
 
-            for (int x = 0; x < width; x++)
+            // Every hex-grid step changes X by at most 1 and Y by at most 2 (see
+            // HexNeighboursOdd/Even), so no tile within `range` hexes of startPoint
+            // can fall outside this rectangle. Bounding the scan to it avoids
+            // walking the whole map (width*height) for every move/attack/vision
+            // query, which otherwise scales badly on large maps.
+            int startX = startPoint.X - range;
+            int endX = startPoint.X + range;
+            int startY = startPoint.Y - range * 2;
+            int endY = startPoint.Y + range * 2;
+
+            if (startX < 0) startX = 0;
+            if (endX > width - 1) endX = width - 1;
+            if (startY < 0) startY = 0;
+            if (endY > height - 1) endY = height - 1;
+
+            for (int x = startX; x <= endX; x++)
             {
-                for (int y = 0; y < height; y++)
+                for (int y = startY; y <= endY; y++)
                 {
+                    if (x == startPoint.X && y == startPoint.Y)
+                        continue;
+
                     int thisRange = GetRange(startPoint, new Point(x, y));
                     if ( thisRange <= range)
                         area.Add(GetTile(x, y));
@@ -903,11 +942,15 @@ namespace HeavyGear.GameLogic
 
             area.Add(GetTile(startPoint));
 
+            // Build the occupancy map once for the whole scan instead of letting
+            // every GetMoveCost call rescan all players' unit lists per candidate tile.
+            Dictionary<Point, Unit> occupancy = BuildUnitOccupancyMap();
+
             for (int x = startX; x < endX; x++)
             {
                 for (int y = startY; y < endY; y++)
                 {
-                    int mpCost = GetMoveCost(startPoint, new Point(x, y), unitType);
+                    int mpCost = GetMoveCost(startPoint, new Point(x, y), unitType, occupancy);
                     if (mpCost <= mpRemaining && mpCost > 0)
                     {
                         if (!area.Contains(GetTile(x, y)))
@@ -1075,6 +1118,27 @@ namespace HeavyGear.GameLogic
         }
         #endregion
 
+        #region Unit occupancy lookup
+        /// <summary>
+        /// Builds a position -> unit lookup for every unit belonging to every
+        /// player. Bulk queries (GetLOSArea, GetMoveArea) build this once and
+        /// reuse it across many hex checks instead of each hex re-scanning every
+        /// player's full unit list (turning an O(hexes * units) scan into
+        /// O(units) build + O(1) lookups).
+        /// </summary>
+        private Dictionary<Point, Unit> BuildUnitOccupancyMap()
+        {
+            Dictionary<Point, Unit> occupancy = new Dictionary<Point, Unit>();
+            for (int i = 0; i < HeavyGearManager.NumberOfPlayers; i++)
+            {
+                Player player = HeavyGearManager.Player(i);
+                foreach (Unit unit in player.Units)
+                    occupancy[unit.MapPosition] = unit;
+            }
+            return occupancy;
+        }
+        #endregion
+
         #region GetObscurement
         /// <summary>
         /// Draws a euclidean line from the origin to the target hex, then checks all Hex that
@@ -1084,6 +1148,15 @@ namespace HeavyGear.GameLogic
         /// <param name="target">The point in hex map coordinates of the target</param>
         /// <returns></returns>
         public int GetObscurement(Point origin, Point target)
+        {
+            return GetObscurement(origin, target, BuildUnitOccupancyMap());
+        }
+
+        /// <summary>
+        /// Core implementation, taking a pre-built occupancy map (see
+        /// BuildUnitOccupancyMap) so hot loops don't rebuild it per hex.
+        /// </summary>
+        private int GetObscurement(Point origin, Point target, Dictionary<Point, Unit> occupancy)
         {
             if (origin == target)
                 return 0;
@@ -1098,6 +1171,13 @@ namespace HeavyGear.GameLogic
             HexTile next1, next2, cur1, cur2, last1, last2;
 
             int obscurement = 0;
+
+            // NextHex's neighbor-finding heuristic can fail to advance (e.g. near map
+            // edges); guard against that leaving cur1 null (NRE below) or the walk
+            // never reaching h1 (infinite loop) by bounding steps and bailing out
+            // as "fully obscured" rather than crashing or hanging.
+            int maxSteps = (width + height) * 2 + 4;
+            int steps = 0;
 
             cur1 = h0;
             cur2 = null;
@@ -1114,6 +1194,9 @@ namespace HeavyGear.GameLogic
                         return obscurement;
                 }
 
+                if (++steps > maxSteps)
+                    return 1000;
+
                 next1 = next2 = null;
 
                 NextHex(ref cur1, ref cur2, out next1, out next2, ref last1, ref last2,
@@ -1125,6 +1208,9 @@ namespace HeavyGear.GameLogic
 
                 last1 = cur1; last2 = cur2;
                 cur1 = next1; cur2 = next2;
+
+                if (cur1 == null)
+                    return 1000;
 
                 #region Apply Obscurement Modifiers
 
@@ -1146,15 +1232,8 @@ namespace HeavyGear.GameLogic
                         cur1.Elevation - h1.Elevation > 0)
                         return 1000;
 
-                    for (int i = 0; i < HeavyGearManager.NumberOfPlayers; i++)
-                    {
-                        Player player = HeavyGearManager.Player(i);
-                        foreach (Unit unit in player.Units)
-                        {
-                            if (unit.MapPosition == cur1.MapPosition)
-                                return 1000;
-                        }
-                    }
+                    if (occupancy.ContainsKey(cur1.MapPosition))
+                        return 1000;
                 }
                 /*
                 if (cur2 != null)
@@ -1377,9 +1456,22 @@ namespace HeavyGear.GameLogic
 
             List<HexTile> tilesToCheck = new List<HexTile>();
 
-            for (int x = 0; x < width; x++)
+            // Any tile beyond sightRange hexes away is filtered out below anyway
+            // (range <= sightRange), so bound the arc scan to the same superset
+            // rectangle used by GetArea instead of walking the whole map.
+            int losStartX = origin.X - sightRange;
+            int losEndX = origin.X + sightRange;
+            int losStartY = origin.Y - sightRange * 2;
+            int losEndY = origin.Y + sightRange * 2;
+
+            if (losStartX < 0) losStartX = 0;
+            if (losEndX > width - 1) losEndX = width - 1;
+            if (losStartY < 0) losStartY = 0;
+            if (losEndY > height - 1) losEndY = height - 1;
+
+            for (int x = losStartX; x <= losEndX; x++)
             {
-                for (int y = 0; y < height; y++)
+                for (int y = losStartY; y <= losEndY; y++)
                 {
                     HexTile tile = GetTile(x, y);
                     if (tile.InsideArc(originTile, leftTarget, rightTarget))
@@ -1391,9 +1483,13 @@ namespace HeavyGear.GameLogic
 
             #region Check Tiles for Obscurement
 
+            // Build the occupancy map once for the whole scan instead of letting
+            // every GetObscurement call rescan all players' unit lists per hex.
+            Dictionary<Point, Unit> losOccupancy = BuildUnitOccupancyMap();
+
             foreach (HexTile tile in tilesToCheck)
             {
-                int obscurement = GetObscurement(origin, tile.MapPosition);
+                int obscurement = GetObscurement(origin, tile.MapPosition, losOccupancy);
                 int range = GetRange(origin, tile.MapPosition);
                 if (range <= sightRange &&
                      obscurement <= detection)
@@ -1502,7 +1598,16 @@ namespace HeavyGear.GameLogic
         #region GetMoveCost
         public int GetMoveCost(Point startPoint, Point destination, UnitType unitType)
         {
-            List<HexTile> path = GetMovePath(startPoint, destination);
+            return GetMoveCost(startPoint, destination, unitType, BuildUnitOccupancyMap());
+        }
+
+        /// <summary>
+        /// Core implementation, taking a pre-built occupancy map (see
+        /// BuildUnitOccupancyMap) so hot loops don't rebuild it per hex.
+        /// </summary>
+        private int GetMoveCost(Point startPoint, Point destination, UnitType unitType, Dictionary<Point, Unit> occupancy)
+        {
+            List<HexTile> path = GetMovePath(startPoint, destination, occupancy);
             HexTile current, next;
 
             if (path == null)
@@ -1514,7 +1619,7 @@ namespace HeavyGear.GameLogic
             {
                 current = path[i];
                 next = path[i + 1];
-                moveCost += GetTileCost(unitType, ref current, ref next);
+                moveCost += GetTileCost(unitType, ref current, ref next, occupancy);
             }
 
             return moveCost;
@@ -1529,6 +1634,15 @@ namespace HeavyGear.GameLogic
         /// <param name="destination">the destination tile in hex grid coordinates</param>
         /// <returns>A list of tiles representing the path</returns>
         public List<HexTile> GetMovePath(Point origin, Point destination)
+        {
+            return GetMovePath(origin, destination, BuildUnitOccupancyMap());
+        }
+
+        /// <summary>
+        /// Core implementation, taking a pre-built occupancy map (see
+        /// BuildUnitOccupancyMap) so hot loops don't rebuild it per hex.
+        /// </summary>
+        private List<HexTile> GetMovePath(Point origin, Point destination, Dictionary<Point, Unit> occupancy)
         {
             if (origin == destination)
                 return null;
@@ -1546,6 +1660,12 @@ namespace HeavyGear.GameLogic
             //Add the origin tile for move cost checking
             path.Add(h0);
 
+            // See GetObscurement for why this cap and null-guard are needed: NextHex's
+            // neighbor-finding heuristic can fail to advance, which would otherwise
+            // NRE on cur1.MapPosition below or loop forever.
+            int maxSteps = (width + height) * 2 + 4;
+            int steps = 0;
+
             cur1 = h0;
             cur2 = null;
             last1 = last2 = null;
@@ -1558,6 +1678,9 @@ namespace HeavyGear.GameLogic
                     return path;
                 }
 
+                if (++steps > maxSteps)
+                    return null;
+
                 next1 = next2 = null;
 
                 NextHex(ref cur1, ref cur2, out next1, out next2, ref last1, ref last2,
@@ -1569,46 +1692,19 @@ namespace HeavyGear.GameLogic
 
                 last1 = cur1; last2 = cur2;
                 cur1 = next1; cur2 = next2;
-                bool addHex = true;
+
+                if (cur1 == null)
+                    return null;
+
+                bool addHex = !occupancy.ContainsKey(cur1.MapPosition);
 
                 #region Check whether to add the tile to the path
 
-                for (int i = 0; i < HeavyGearManager.NumberOfPlayers; i++)
-                {
-                    Player player = HeavyGearManager.Player(i);
-                    foreach (Unit unit in player.Units)
-                    {
-                        if (unit.MapPosition == cur1.MapPosition)
-                        {
-                            addHex = false;
-                            break;
-                        }
-                    }
-                    if (!addHex)
-                        break;
-                }
                 if (addHex)
                     path.Add(cur1);
-                else if (cur2 != null)
+                else if (cur2 != null && !occupancy.ContainsKey(cur2.MapPosition))
                 {
-                    addHex = true;
-                    for (int i = 0; i < HeavyGearManager.NumberOfPlayers; i++)
-                    {
-                        Player player = HeavyGearManager.Player(i);
-                        foreach (Unit unit in player.Units)
-                        {
-                            if (unit.MapPosition == cur2.MapPosition)
-                            {
-                                addHex = false;
-                                break;
-                            }
-                        }
-                        if (!addHex)
-                            break;
-                    }
-
-                    if (addHex)
-                        path.Add(cur2);
+                    path.Add(cur2);
                 }
                 //else
                 //    return null;
@@ -1629,6 +1725,15 @@ namespace HeavyGear.GameLogic
         /// else returns the MP cost to move to the destination tile</returns>
         public int GetTileCost(UnitType unitType, ref HexTile currentTile, ref HexTile destinationTile)
         {
+            return GetTileCost(unitType, ref currentTile, ref destinationTile, BuildUnitOccupancyMap());
+        }
+
+        /// <summary>
+        /// Core implementation, taking a pre-built occupancy map (see
+        /// BuildUnitOccupancyMap) so hot loops don't rebuild it per hex.
+        /// </summary>
+        private int GetTileCost(UnitType unitType, ref HexTile currentTile, ref HexTile destinationTile, Dictionary<Point, Unit> occupancy)
+        {
             int tileCost = 0;
 
             #region Check for unreachable destination tile
@@ -1636,15 +1741,8 @@ namespace HeavyGear.GameLogic
             if (Math.Abs(destinationTile.Elevation - currentTile.Elevation) > 1)
                 return tileCost;
 
-            for (int i = 0; i < HeavyGearManager.NumberOfPlayers; i++)
-            {
-                Player player = HeavyGearManager.Player(i);
-                foreach (Unit unit in player.Units)
-                {
-                    if (unit.MapPosition == destinationTile.MapPosition)
-                        return tileCost;
-                }
-            }
+            if (occupancy.ContainsKey(destinationTile.MapPosition))
+                return tileCost;
 
             #endregion
 

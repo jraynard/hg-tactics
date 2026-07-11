@@ -11,7 +11,6 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using System.Threading;
 using HeavyGear.GameLogic;
 using HeavyGear.Graphics;
 using HeavyGear.Helpers;
@@ -230,45 +229,76 @@ namespace HeavyGear.GameScreens
         #endregion
 
         #region LoadResources
-        ThreadStart LoadResources = delegate
+        /// <summary>
+        /// Resource loading is spread across several frames so the loading bar can
+        /// animate, but every step still runs on the main/render thread: creating
+        /// GraphicsDevice resources (Texture2D via Content.Load) from a background
+        /// thread is unsupported by MonoGame and can crash or corrupt textures.
+        /// </summary>
+        Queue<Action> loadSteps;
+
+        void InitLoadSteps()
         {
-            BaseGame.UI.Unit = new Texture[2][];
-            BaseGame.UI.Unit[0] = new Texture[]
-            {
-                new Texture("Hunter.png"),
-                new Texture("Hunter.png"),
-                new Texture("Hunter.png"),
-                new Texture("Hunter.png"),
-                new Texture("Hunter.png"),
-                new Texture("Hunter.png"),
-                new Texture("Hunter.png"),
-                new Texture("Infantry.png")
-            };
-            loadProgress = 20;
-            BaseGame.UI.Unit[1] = new Texture[]
-            {
-                new Texture("Jager.png"),
-                new Texture("Jager.png"),
-                new Texture("Jager.png"),
-                new Texture("Jager.png"),
-                new Texture("Jager.png"),
-                new Texture("Jager.png"),
-                new Texture("Jager.png"),
-                new Texture("Infantry.png")
-            };
-            loadProgress = 40;
-            BaseGame.UI.Projectile = new Texture("Projectiles.png");
-            loadProgress = 50;
-            BaseGame.UI.Hex = new Texture("Hexes.png");
-            loadProgress = 60;
-            BaseGame.UI.Ranking = new Texture("Ranking.png");
-            loadProgress = 70;
+            loadSteps = new Queue<Action>();
 
-            HeavyGearManager.Map.LoadBackground();
-            loadProgress = 100;
+            loadSteps.Enqueue(delegate
+            {
+                BaseGame.UI.Unit = new Texture[2][];
+                BaseGame.UI.Unit[0] = new Texture[]
+                {
+                    new Texture("Hunter.png"),
+                    new Texture("Hunter.png"),
+                    new Texture("Hunter.png"),
+                    new Texture("Hunter.png"),
+                    new Texture("Hunter.png"),
+                    new Texture("Hunter.png"),
+                    new Texture("Hunter.png"),
+                    new Texture("Infantry.png")
+                };
+                loadProgress = 20;
+            });
 
-            resourcesLoaded = true;
-        };
+            loadSteps.Enqueue(delegate
+            {
+                BaseGame.UI.Unit[1] = new Texture[]
+                {
+                    new Texture("Jager.png"),
+                    new Texture("Jager.png"),
+                    new Texture("Jager.png"),
+                    new Texture("Jager.png"),
+                    new Texture("Jager.png"),
+                    new Texture("Jager.png"),
+                    new Texture("Jager.png"),
+                    new Texture("Infantry.png")
+                };
+                loadProgress = 40;
+            });
+
+            loadSteps.Enqueue(delegate
+            {
+                BaseGame.UI.Projectile = new Texture("Projectiles.png");
+                loadProgress = 50;
+            });
+
+            loadSteps.Enqueue(delegate
+            {
+                BaseGame.UI.Hex = new Texture("Hexes.png");
+                loadProgress = 60;
+            });
+
+            loadSteps.Enqueue(delegate
+            {
+                BaseGame.UI.Ranking = new Texture("Ranking.png");
+                loadProgress = 70;
+            });
+
+            loadSteps.Enqueue(delegate
+            {
+                HeavyGearManager.Map.LoadBackground();
+                loadProgress = 100;
+                resourcesLoaded = true;
+            });
+        }
         #endregion
 
         #region Constructor
@@ -282,9 +312,8 @@ namespace HeavyGear.GameScreens
             HeavyGearManager.Camera.MapPosition = cursorPosition;
             cursorChanged = true;
 
-            //Load resources
-            Thread loadThread = new Thread(LoadResources);
-            loadThread.Start();
+            //Load resources, one step per frame on the render thread (see InitLoadSteps)
+            InitLoadSteps();
         }
         #endregion
 
@@ -322,6 +351,10 @@ namespace HeavyGear.GameScreens
             #region LoadScreen
             if (!resourcesLoaded)
             {
+                // Run one loading step per frame, on the render thread (see InitLoadSteps).
+                if (loadSteps.Count > 0)
+                    loadSteps.Dequeue().Invoke();
+
                 Rectangle messageRect = new Rectangle();
                 messageRect.X = BaseGame.XToRes(512) - BaseGame.XToRes(UIRenderer.MessageBoxGfxRect.Width) / 2;
                 messageRect.Y = BaseGame.YToRes(320) - BaseGame.YToRes(UIRenderer.MessageBoxGfxRect.Height) / 2;

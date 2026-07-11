@@ -1,6 +1,7 @@
 using LiteNetLib;
 using LiteNetLib.Utils;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -24,16 +25,37 @@ namespace HeavyGear.Net
         public const int DiscoveryTimeoutMs = 1500;
         private const string ConnectionKey = "HeavyGear";
 
+        // Reserved leading bytes for transport-level control messages. Real
+        // application packets always start with a HeavyGear.PacketType byte
+        // (0-6), so these are chosen well clear of that range.
+        private const byte ControlStartGame = 0xFF;
+        private const byte ControlAssignIndex = 0xFE;
+        private const byte ControlRosterCount = 0xFD;
+        private const byte ControlRelayed = 0xFC;
+
         // ── State ─────────────────────────────────────────────────────────
         private readonly NetManager _manager;
         private readonly bool _isHost;
         private bool _gameStarted;
         private bool _disposed;
 
+        // Host-only: stable index assigned to each connected peer (host is
+        // always 0; the first remote peer is 1, and so on). Indices are never
+        // reused within a session, so a mid-game disconnect/reconnect can't
+        // collide with a still-referenced index elsewhere in game state.
+        private readonly Dictionary<NetPeer, int> _peerIndices = new Dictionary<NetPeer, int>();
+        private int _nextPlayerIndex = 1;
+
+        // Client-only: this transport's own assigned index (-1 until the host's
+        // handshake arrives) and the most recently known total player count.
+        private int _localPlayerIndex;
+        private int _knownPlayerCount = 1;
+
         // ── ITransport ────────────────────────────────────────────────────
         public bool IsHost => _isHost;
         public bool IsConnected => _manager.ConnectedPeersCount > 0;
-        public int PlayerCount => _isHost ? _manager.ConnectedPeersCount + 1 : 2;
+        public int PlayerCount => _isHost ? _peerIndices.Count + 1 : _knownPlayerCount;
+        public int LocalPlayerIndex => _localPlayerIndex;
 
         public event Action<int, string> PlayerJoined;
         public event Action<int> PlayerLeft;
@@ -104,6 +126,7 @@ namespace HeavyGear.Net
         private LiteNetLibTransport(bool isHost)
         {
             _isHost = isHost;
+            _localPlayerIndex = isHost ? 0 : -1;
             _manager = new NetManager(this) { UnconnectedMessagesEnabled = true };
         }
 
@@ -127,7 +150,7 @@ namespace HeavyGear.Net
             if (!_isHost || _gameStarted) return;
             _gameStarted = true;
             var writer = new NetDataWriter();
-            writer.Put((byte)0xFF);
+            writer.Put(ControlStartGame);
             _manager.SendToAll(writer, DeliveryMethod.ReliableOrdered);
         }
 
@@ -141,13 +164,38 @@ namespace HeavyGear.Net
         // ── INetEventListener ─────────────────────────────────────────────
         public void OnPeerConnected(NetPeer peer)
         {
-            int index = _manager.ConnectedPeersCount; // 1-based for remotes
+            if (!_isHost)
+                return; // client: its own index/roster count arrive via OnNetworkReceive
+
+            int index = _nextPlayerIndex++;
+            _peerIndices[peer] = index;
+
+            // Tell the new peer its own assigned index.
+            var assign = new NetDataWriter();
+            assign.Put(ControlAssignIndex);
+            assign.Put(index);
+            peer.Send(assign, DeliveryMethod.ReliableOrdered);
+
+            // Tell every connected peer (including the new one) the current
+            // roster size, so each client creates a placeholder Player for
+            // every seat -- not just the ones it happened to be told about
+            // individually.
+            var roster = new NetDataWriter();
+            roster.Put(ControlRosterCount);
+            roster.Put(_peerIndices.Count + 1);
+            _manager.SendToAll(roster, DeliveryMethod.ReliableOrdered);
+
             PlayerJoined?.Invoke(index, peer.Id.ToString());
         }
 
         public void OnPeerDisconnected(NetPeer peer, DisconnectInfo info)
         {
-            PlayerLeft?.Invoke(peer.Id);
+            if (_isHost && _peerIndices.TryGetValue(peer, out int index))
+            {
+                _peerIndices.Remove(peer);
+                PlayerLeft?.Invoke(index);
+            }
+
             if (_manager.ConnectedPeersCount == 0 && !_isHost)
                 SessionEnded?.Invoke();
         }
@@ -159,17 +207,75 @@ namespace HeavyGear.Net
             reader.GetBytes(data, data.Length);
             reader.Recycle();
 
-            // StartGame signal from host (0xFF)
-            if (!_isHost && data.Length == 1 && data[0] == 0xFF)
-            {
-                _gameStarted = true;
+            if (data.Length == 0)
                 return;
+
+            switch (data[0])
+            {
+                case ControlStartGame:
+                    _gameStarted = true;
+                    return;
+
+                case ControlAssignIndex:
+                    // Client only: "you are player X".
+                    _localPlayerIndex = BitConverter.ToInt32(data, 1);
+                    return;
+
+                case ControlRosterCount:
+                    {
+                        // Client only: current total player count. Fire PlayerJoined
+                        // for every seat up to that count so HeavyGearManager creates
+                        // a Player for seats we weren't told about individually.
+                        int count = BitConverter.ToInt32(data, 1);
+                        for (int i = _knownPlayerCount; i < count; i++)
+                            PlayerJoined?.Invoke(i, "Player " + (i + 1));
+                        _knownPlayerCount = count;
+                    }
+                    return;
+
+                case ControlRelayed:
+                    {
+                        // Client only: the host relayed another client's packet to us.
+                        int originalSender = BitConverter.ToInt32(data, 1);
+                        int payloadLength = data.Length - 5;
+                        using var ms = new MemoryStream(data, 5, payloadLength);
+                        using var br = new BinaryReader(ms);
+                        PacketReceived?.Invoke(br, originalSender);
+                    }
+                    return;
             }
 
-            int senderIndex = peer.Id;
-            using var ms = new MemoryStream(data);
-            using var br = new BinaryReader(ms);
-            PacketReceived?.Invoke(br, senderIndex);
+            // Ordinary application packet (a HeavyGear.PacketType byte first).
+            int senderIndex;
+            if (_isHost)
+            {
+                if (!_peerIndices.TryGetValue(peer, out senderIndex))
+                    return; // unknown/already-disconnected peer, ignore defensively
+            }
+            else
+            {
+                senderIndex = 0; // clients only ever talk directly to the host
+            }
+
+            using (var ms = new MemoryStream(data))
+            using (var br = new BinaryReader(ms))
+                PacketReceived?.Invoke(br, senderIndex);
+
+            // Relay to every other client so 3-4 player LAN games stay in sync:
+            // clients only connect to the host (star topology), so without this,
+            // one client's actions would never reach any other client.
+            if (_isHost)
+            {
+                var relay = new NetDataWriter();
+                relay.Put(ControlRelayed);
+                relay.Put(senderIndex);
+                relay.Put(data);
+                foreach (var kvp in _peerIndices)
+                {
+                    if (kvp.Key != peer)
+                        kvp.Key.Send(relay, deliveryMethod);
+                }
+            }
         }
 
         public void OnNetworkError(IPEndPoint endPoint, SocketError socketError) { }

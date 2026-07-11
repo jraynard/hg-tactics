@@ -74,8 +74,18 @@ namespace HeavyGear.GameScreens
         #endregion
 
         #region LoadResources
-        ThreadStart LoadResources = delegate
+        static bool staticDataInitialized = false;
+        static int loadMapIndex = 0;
+
+        /// <summary>
+        /// Sets up the (cheap, non-GPU) static lookup tables used by this screen.
+        /// </summary>
+        static void InitStaticData()
         {
+            if (staticDataInitialized)
+                return;
+            staticDataInitialized = true;
+
             //Construct portrait rects
             PortraitRect = new Rectangle[2][];
             PortraitRect[0] = new Rectangle[]
@@ -109,22 +119,34 @@ namespace HeavyGear.GameScreens
             ThreatValues[1] = new int[] { Squads.SouthStandardGear(0, 0).ThreatValue, Squads.SouthSupportGear(0,0).ThreatValue, Squads.SouthSpecialOpsGear(0,0).ThreatValue,
              Squads.SouthStrider(0, 0).ThreatValue, Squads.SouthInfantry(0,0).ThreatValue};
 
-
-            
             mapPreview = new Texture[HeavyGearManager.Maps.Length];
-            for (int i = 0; i < HeavyGearManager.Maps.Length; i++)
-            {
-                string previewName = Path.GetFileNameWithoutExtension(
-                    HeavyGearManager.MapFileNames[i]) + "Preview";
-                string fullFilename = "Maps/" + previewName;
+            numFilesLoaded = 0;
+            loadMapIndex = 0;
+            resourcesLoaded = HeavyGearManager.Maps.Length == 0;
+        }
 
-                Texture2D texture = BaseGame.Content.Load<Texture2D>(fullFilename);
-                mapPreview[i] = new Texture(texture);
-                numFilesLoaded++;
-            }
-            resourcesLoaded = true;
-        };
+        /// <summary>
+        /// Loads one map preview texture per frame. This must run on the render
+        /// thread: creating GraphicsDevice resources (Texture2D via Content.Load)
+        /// off-thread is unsupported by MonoGame and can crash or corrupt textures.
+        /// </summary>
+        static void LoadNextMapPreview()
+        {
+            if (resourcesLoaded)
+                return;
 
+            string previewName = Path.GetFileNameWithoutExtension(
+                HeavyGearManager.MapFileNames[loadMapIndex]) + "Preview";
+            string fullFilename = "Maps/" + previewName;
+
+            Texture2D texture = BaseGame.Content.Load<Texture2D>(fullFilename);
+            mapPreview[loadMapIndex] = new Texture(texture);
+            numFilesLoaded++;
+            loadMapIndex++;
+
+            if (loadMapIndex >= HeavyGearManager.Maps.Length)
+                resourcesLoaded = true;
+        }
         #endregion
 
         #region RefreshGames
@@ -147,8 +169,7 @@ namespace HeavyGear.GameScreens
         #region Constructor
         public NetworkScreen()
         {
-            Thread loadThread = new Thread(LoadResources);
-            loadThread.Start();
+            InitStaticData();
         }
         #endregion
 
@@ -181,6 +202,9 @@ namespace HeavyGear.GameScreens
             #region LoadScreen
             if (!resourcesLoaded)
             {
+                // Load one map preview per frame, on the render thread (see LoadNextMapPreview).
+                LoadNextMapPreview();
+
                 Rectangle messageRect = new Rectangle();
                 messageRect.X = BaseGame.XToRes(512) - BaseGame.XToRes(UIRenderer.MessageBoxGfxRect.Width) / 2;
                 messageRect.Y = BaseGame.YToRes(320) - BaseGame.YToRes(UIRenderer.MessageBoxGfxRect.Height) / 2;

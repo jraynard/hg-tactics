@@ -15,6 +15,7 @@ namespace HeavyGear.Net
         public bool IsHost => true;
         public bool IsConnected => false;
         public int PlayerCount => 1;
+        public int LocalPlayerIndex => 0;
 
         public event Action<int, string> PlayerJoined { add { } remove { } }
         public event Action<int> PlayerLeft { add { } remove { } }

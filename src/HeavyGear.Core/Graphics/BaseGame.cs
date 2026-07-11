@@ -1108,11 +1108,11 @@ namespace HeavyGear.Graphics
             GameSettings.Initialize();
             ApplyResolutionChange();
 
-//#if DEBUG
+#if DEBUG
             // Disable vertical retrace to get highest framerates possible for
             // testing performance.
             graphicsManager.SynchronizeWithVerticalRetrace = false;
-//#endif
+#endif
             // Update as fast as possible, do not use fixed time steps.
             // The whole game is designed this way, if you remove this line
             // the car will not behave normal anymore!
@@ -1635,12 +1635,12 @@ namespace HeavyGear.Graphics
         #endregion
 
         #region Zoom
-        public static void Zoom(float zoomValue)
+        public static void Zoom(float zoomAmount)
         {
-            zoomValue += zoomValue;
-            if (zoomValue < 0.70)
+            zoomValue += zoomAmount;
+            if (zoomValue < 0.70f)
                 zoomValue = 0.70f;
-            if (zoomValue > 1.75)
+            if (zoomValue > 1.75f)
                 zoomValue = 1.75f;
 
             HeavyGearManager.Map.VisibilityChanged = true;
