@@ -97,32 +97,45 @@ namespace HeavyGear.GameLogic
 
         public Crew(Experience experience, int count)
         {
+            // skill is assigned explicitly per case (matching each Skill's Level) rather
+            // than derived from (int)experience -- the Experience enum is declared
+            // Legendary-first for display purposes, so its ordinal is descending with
+            // experience and would silently invert the morale/skill ordering if used here.
             switch (experience)
             {
                 case Experience.Rookie:
                     piloting = new Skill(1, 0);
                     gunnery = new Skill(1, 1);
                     electronicWarfare = new Skill(1, 0);
+                    skill = 1;
                     break;
                 case Experience.Qualified:
                     piloting = new Skill(2, 0);
                     gunnery = new Skill(2, 1);
                     electronicWarfare = new Skill(2, 0);
+                    skill = 2;
                     break;
                 case Experience.Veteran:
                     piloting = new Skill(3, 1);
                     gunnery = new Skill(3, 1);
                     electronicWarfare = new Skill(3, 1);
+                    skill = 3;
                     break;
                 case Experience.Elite:
                     piloting = new Skill(4, 1);
                     gunnery = new Skill(4, 2);
                     electronicWarfare = new Skill(4, 1);
+                    skill = 4;
+                    break;
+                case Experience.Legendary:
+                    piloting = new Skill(5, 1);
+                    gunnery = new Skill(5, 2);
+                    electronicWarfare = new Skill(5, 1);
+                    skill = 5;
                     break;
             }
             this.experience = experience;
             this.count = count;
-            skill = (int)experience;
             stunned = false;
         }
 

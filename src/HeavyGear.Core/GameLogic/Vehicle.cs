@@ -604,13 +604,20 @@ namespace HeavyGear.GameLogic
         public override void Attack(Unit target)
         {
             Weapon weapon = Weapons[Weapon];
+            VehicleSystem? calledShot = CalledShotTarget;
+            CalledShotTarget = null;
+
             if (weapon.CurrentAmmo > 0)
             {
                 int range = HeavyGearManager.Map.GetRange(MapPosition, target.MapPosition);
-                if (range <= weapon.Range * 8)
+                if (range < weapon.MinimumRange)
+                    HeavyGearManager.MessageLogAdd(weapon.Name + " cannot fire at targets this close.");
+                else if (range <= weapon.Range * 8)
                 {
-                    if (target.UnitType != UnitType.Infantry)
-                        AttackVehicle((Vehicle)target, range);
+                    if (weapon.AreaEffect >= 0)
+                        AttackAreaEffect(target.MapPosition, range);
+                    else if (target.UnitType != UnitType.Infantry)
+                        AttackVehicle((Vehicle)target, range, calledShot);
                     else
                         AttackInfantry((InfantrySquad)target, range);
                     base.Attack(target);
@@ -625,7 +632,7 @@ namespace HeavyGear.GameLogic
         #endregion
 
         #region AttackVehicle
-        private void AttackVehicle(Vehicle target, int range)
+        private void AttackVehicle(Vehicle target, int range, VehicleSystem? calledShot)
         {
             Weapon weapon = Weapons[Weapon];
 
@@ -662,6 +669,7 @@ namespace HeavyGear.GameLogic
             int obscurementModifier = HeavyGearManager.Map.GetObscurement(MapPosition, target.MapPosition);
             //range
             int rangeModifier = 0;
+            int rangeBandsPastShort = 0;
             if (range == 0)
             {
                 //Point blank
@@ -671,16 +679,19 @@ namespace HeavyGear.GameLogic
             {
                 //Extreme range
                 rangeModifier = -3;
+                rangeBandsPastShort = 3;
             }
             else if (range > weapon.Range * 2)
             {
                 //Long range
                 rangeModifier = -2;
+                rangeBandsPastShort = 2;
             }
             else if (range > weapon.Range)
             {
                 //Medium Range
                 rangeModifier = -1;
+                rangeBandsPastShort = 1;
             }
             else if (range > 0)
             {
@@ -697,6 +708,15 @@ namespace HeavyGear.GameLogic
                 attackerSpeedModifier = -3;
             else if (speed == SpeedType.CombatSpeed)
                 attackerSpeedModifier = 0;
+
+            //Fragmentation ammo: +1 to the attack roll
+            if (weapon.Frag)
+                attackerResult += 1;
+
+            //Called shot: -1 to the attack roll, in exchange for better odds of hitting
+            //the declared system (see ApplySystemsDamage)
+            if (calledShot.HasValue)
+                attackerResult -= 1;
 
             #region Apply Modifiers
 
@@ -746,15 +766,21 @@ namespace HeavyGear.GameLogic
             int marginOfSuccess = attackerResult - defenderResult;
 
             int effectiveDamage = weapon.Damage;
-            if (weapon.RateOfFire > 0)
+            int effectiveRateOfFire = weapon.Frag ? weapon.RateOfFire + 2 : weapon.RateOfFire;
+            if (effectiveRateOfFire > 0)
             {
-                effectiveDamage += weapon.RateOfFire;
+                effectiveDamage += effectiveRateOfFire;
             }
+            effectiveDamage = Math.Max(0, effectiveDamage - weapon.DamageLostPerRangeBand * rangeBandsPastShort);
+            if (weapon.Frag)
+                effectiveDamage = (int)Math.Ceiling(effectiveDamage / 2.0);
 
             if (marginOfSuccess > 0)
             {
                 // TODO : play hit sound
-                int totalDamage = effectiveDamage * marginOfSuccess;
+                //Incendiary weapons don't deal normal damage -- Intensity (DM + MoS) is applied
+                //directly instead of the usual DM * MoS multiplication (see Weapon.Incendiary).
+                int totalDamage = weapon.Incendiary ? (effectiveDamage + marginOfSuccess) : (effectiveDamage * marginOfSuccess);
                 DamageType damage;
 
                 HitTarget = true;
@@ -811,6 +837,8 @@ namespace HeavyGear.GameLogic
                     }
 
                     DamageToApply = damage;
+                    HaywireHit = weapon.Haywire;
+                    PendingCalledShot = calledShot;
                 }
             }
             else
@@ -824,7 +852,7 @@ namespace HeavyGear.GameLogic
             else
             {
                 if (weapon.WeaponType == WeaponType.Missile || weapon.WeaponType == WeaponType.Rocket)
-                    weapon.CurrentAmmo -= weapon.RateOfFire * 2;
+                    weapon.CurrentAmmo -= (int)Math.Pow(2, weapon.RateOfFire);
                 else
                     weapon.CurrentAmmo -= weapon.RateOfFire * 10;
             }
@@ -857,6 +885,7 @@ namespace HeavyGear.GameLogic
             int obscurementModifier = HeavyGearManager.Map.GetObscurement(MapPosition, target.MapPosition);
             //range
             int rangeModifier = 0;
+            int rangeBandsPastShort = 0;
             if (range == 0)
             {
                 //Point blank
@@ -866,16 +895,19 @@ namespace HeavyGear.GameLogic
             {
                 //Extreme range
                 rangeModifier = -3;
+                rangeBandsPastShort = 3;
             }
             else if (range > weapon.Range * 2)
             {
                 //Long range
                 rangeModifier = -2;
+                rangeBandsPastShort = 2;
             }
             else if (range > weapon.Range)
             {
                 //Medium Range
                 rangeModifier = -1;
+                rangeBandsPastShort = 1;
             }
             else if (range > 0)
             {
@@ -891,6 +923,10 @@ namespace HeavyGear.GameLogic
                 attackerSpeedModifier = -3;
             else if (speed == SpeedType.CombatSpeed)
                 attackerSpeedModifier = 0;
+
+            //Fragmentation ammo: +1 to the attack roll
+            if (weapon.Frag)
+                attackerResult += 1;
 
             #region Apply Modifiers
 
@@ -924,17 +960,22 @@ namespace HeavyGear.GameLogic
             int marginOfSuccess = attackerResult - defenderResult;
 
             int effectiveDamage = weapon.Damage;
+            if (weapon.Frag)
+                effectiveDamage = (int)Math.Ceiling(effectiveDamage / 2.0);
+            effectiveDamage = Math.Max(0, effectiveDamage - weapon.DamageLostPerRangeBand * rangeBandsPastShort);
 
             if (marginOfSuccess > 0)
             {
-                if (weapon.RateOfFire > 0)
+                int effectiveRateOfFire = weapon.Frag ? weapon.RateOfFire + 2 : weapon.RateOfFire;
+                if (effectiveRateOfFire > 0)
                 {
-                    marginOfSuccess += weapon.RateOfFire;
+                    marginOfSuccess += effectiveRateOfFire;
                 }
 
                 // TODO : play hit sound
                 HitTarget = true;
-                int totalDamage = effectiveDamage * marginOfSuccess;
+                //Incendiary weapons apply Intensity (DM + MoS) instead of DM * MoS
+                int totalDamage = weapon.Incendiary ? (effectiveDamage + marginOfSuccess) : (effectiveDamage * marginOfSuccess);
 
                 HeavyGearManager.Player(PlayerIndex).RecordDamageDealt(totalDamage);
                 HeavyGearManager.Player(target.PlayerIndex).RecordDamageTaken(totalDamage);
@@ -963,7 +1004,178 @@ namespace HeavyGear.GameLogic
             weapon.HasFired = true;
             ActionsUsed++;
         }
-        
+
+        #endregion
+
+        #region AttackAreaEffect
+        /// <summary>
+        /// Resolves an Area Effect (AOE:X) weapon: a single attack roll is compared against
+        /// every unit's own defense roll within weapon.AreaEffect hexes of the target point
+        /// (friend and foe alike). A unit that successfully defends (MoS &lt;= 0) still takes
+        /// half the weapon's effective damage as unavoidable concussion damage. Damage is
+        /// applied synchronously (not deferred to the firing animation, unlike single-target
+        /// attacks) since the existing damage pipeline only tracks one targetedUnit at a time.
+        /// </summary>
+        private void AttackAreaEffect(Point targetPoint, int range)
+        {
+            Weapon weapon = Weapons[Weapon];
+
+            Skill attackerSkill = crew.Gunnery;
+            attackerSkill.Level -= HeavyGearManager.Player(PlayerIndex).Squads[SquadIndex].MoralePenalty;
+            int attackerResult = Dice.Roll(attackerSkill);
+
+            #region Attacker Modifiers
+            int accuracyModifier = fireControlDestroyed ? weapon.Accuracy - 5 : fireControl + weapon.Accuracy;
+            int obscurementModifier = HeavyGearManager.Map.GetObscurement(MapPosition, targetPoint);
+
+            int rangeModifier = 0;
+            int rangeBandsPastShort = 0;
+            if (range == 0)
+                rangeModifier = 1;
+            else if (range > weapon.Range * 4)
+            {
+                rangeModifier = -3;
+                rangeBandsPastShort = 3;
+            }
+            else if (range > weapon.Range * 2)
+            {
+                rangeModifier = -2;
+                rangeBandsPastShort = 2;
+            }
+            else if (range > weapon.Range)
+            {
+                rangeModifier = -1;
+                rangeBandsPastShort = 1;
+            }
+
+            int attackerSpeedModifier = 0;
+            if ((speed == SpeedType.CombatSpeed && MP >= combatSpeed) || (speed == SpeedType.TopSpeed && MP >= topSpeed))
+                attackerSpeedModifier = 1;
+            else if (speed == SpeedType.TopSpeed)
+                attackerSpeedModifier = -3;
+
+            if (weapon.Frag)
+                attackerResult += 1;
+
+            attackerResult += rangeModifier + obscurementModifier + accuracyModifier + attackerSpeedModifier;
+            #endregion
+
+            int effectiveDamage = weapon.Damage;
+            int effectiveRateOfFire = weapon.Frag ? weapon.RateOfFire + 2 : weapon.RateOfFire;
+            if (effectiveRateOfFire > 0)
+                effectiveDamage += effectiveRateOfFire;
+            effectiveDamage = Math.Max(0, effectiveDamage - weapon.DamageLostPerRangeBand * rangeBandsPastShort);
+            if (weapon.Frag)
+                effectiveDamage = (int)Math.Ceiling(effectiveDamage / 2.0);
+            //Half the weapon's effective damage, applied even to units that fully defend
+            int concussionDamage = Math.Max(1, effectiveDamage / 2);
+
+            List<HexTile> blastArea = HeavyGearManager.Map.GetArea(targetPoint, weapon.AreaEffect);
+            HashSet<Point> blastPositions = new HashSet<Point>();
+            foreach (HexTile tile in blastArea)
+                blastPositions.Add(tile.MapPosition);
+
+            for (int i = 0; i < HeavyGearManager.NumberOfPlayers; i++)
+            {
+                Player player = HeavyGearManager.Player(i);
+                foreach (Unit unit in player.Units)
+                {
+                    if (!unit.IsAlive || !blastPositions.Contains(unit.MapPosition))
+                        continue;
+
+                    if (unit.UnitType != UnitType.Infantry)
+                        ResolveAreaEffectHitOnVehicle((Vehicle)unit, attackerResult, effectiveDamage, concussionDamage, weapon);
+                    else
+                        ResolveAreaEffectHitOnInfantry((InfantrySquad)unit, attackerResult, effectiveDamage, concussionDamage, weapon);
+                }
+            }
+
+            if (weapon.RateOfFire == 0)
+                weapon.CurrentAmmo--;
+            else
+            {
+                if (weapon.WeaponType == WeaponType.Missile || weapon.WeaponType == WeaponType.Rocket)
+                    weapon.CurrentAmmo -= (int)Math.Pow(2, weapon.RateOfFire);
+                else
+                    weapon.CurrentAmmo -= weapon.RateOfFire * 10;
+            }
+
+            weapon.HasFired = true;
+            ActionsUsed++;
+        }
+
+        private void ResolveAreaEffectHitOnVehicle(Vehicle vehicleTarget, int attackerResult, int effectiveDamage, int concussionDamage, Weapon weapon)
+        {
+            Skill defenderSkill = vehicleTarget.Crew.Piloting;
+            defenderSkill.Level -= HeavyGearManager.Player(vehicleTarget.PlayerIndex).Squads[vehicleTarget.SquadIndex].MoralePenalty;
+            int defenderResult = Dice.Roll(defenderSkill);
+
+            int defenderSpeedModifer;
+            if (vehicleTarget.HexesMoved >= 10) defenderSpeedModifer = 2;
+            else if (vehicleTarget.HexesMoved >= 7) defenderSpeedModifer = 1;
+            else if (vehicleTarget.HexesMoved >= 5) defenderSpeedModifer = 0;
+            else if (vehicleTarget.HexesMoved >= 3) defenderSpeedModifer = -1;
+            else if (vehicleTarget.HexesMoved >= 1) defenderSpeedModifer = -2;
+            else defenderSpeedModifer = -3;
+
+            defenderResult += vehicleTarget.Manuever + defenderSpeedModifer;
+            int marginOfSuccess = attackerResult - defenderResult;
+
+            int effectiveArmor = vehicleTarget.Armor;
+            int totalDamage = marginOfSuccess > 0
+                ? (weapon.Incendiary ? effectiveDamage + marginOfSuccess : effectiveDamage * marginOfSuccess)
+                : concussionDamage;
+
+            HeavyGearManager.Player(PlayerIndex).RecordDamageDealt(totalDamage);
+            HeavyGearManager.Player(vehicleTarget.PlayerIndex).RecordDamageTaken(totalDamage);
+
+            DamageType damage;
+            if (totalDamage >= effectiveArmor * 3)
+                damage = DamageType.Overkill;
+            else if (totalDamage >= effectiveArmor * 2)
+                damage = DamageType.Heavy;
+            else if (totalDamage >= effectiveArmor)
+                damage = DamageType.Light;
+            else
+                damage = DamageType.None;
+
+            if (damage == DamageType.None)
+            {
+                HeavyGearManager.MessageLogAdd(Name + "'s area effect attack hits " + vehicleTarget.Name + " for no damage");
+                return;
+            }
+
+            if (damage == DamageType.Heavy)
+                vehicleTarget.Armor -= 2;
+            else if (damage == DamageType.Light)
+                vehicleTarget.Armor -= 1;
+
+            HeavyGearManager.MessageLogAdd(Name + "'s area effect attack hits " + vehicleTarget.Name +
+                (marginOfSuccess > 0 ? " for " + damage.ToString() + " damage" : " for concussion damage"));
+
+            vehicleTarget.ApplyDamage(damage);
+            if (weapon.Haywire && (damage == DamageType.Light || damage == DamageType.Heavy))
+                vehicleTarget.ApplyBonusSystemsDamage(damage);
+        }
+
+        private void ResolveAreaEffectHitOnInfantry(InfantrySquad infantryTarget, int attackerResult, int effectiveDamage, int concussionDamage, Weapon weapon)
+        {
+            int defenderResult = Dice.Roll(infantryTarget.Skill);
+            int marginOfSuccess = attackerResult - defenderResult;
+
+            int totalDamage = marginOfSuccess > 0
+                ? (weapon.Incendiary ? effectiveDamage + marginOfSuccess : effectiveDamage * marginOfSuccess)
+                : concussionDamage;
+
+            HeavyGearManager.Player(PlayerIndex).RecordDamageDealt(totalDamage);
+            HeavyGearManager.Player(infantryTarget.PlayerIndex).RecordDamageTaken(totalDamage);
+            HeavyGearManager.MessageLogAdd(Name + "'s area effect attack hits " + infantryTarget.Name + " for " + totalDamage + " damage");
+
+            if (weapon.AntiInfantry && (weapon.WeaponType == WeaponType.GrenadeLauncher || weapon.WeaponType == WeaponType.Grenade))
+                infantryTarget.ApplyAreaEffectDamage(totalDamage);
+            else
+                infantryTarget.ApplyDamage(totalDamage);
+        }
         #endregion
 
         #region ObserveUnit
@@ -989,25 +1201,58 @@ namespace HeavyGear.GameLogic
 
         public override void ApplyDamage(DamageType damage)
         {
+            ApplyDamage(damage, null);
+        }
+
+        /// <summary>
+        /// Applies damage, optionally with a called-shot system declared for this attack
+        /// (see Unit.CalledShotTarget) -- a roll of 6 on the Systems Damage Table then hits
+        /// the called system instead of triggering a re-roll.
+        /// </summary>
+        public void ApplyDamage(DamageType damage, VehicleSystem? calledShot)
+        {
             base.ApplyDamage(damage);
 
-            ApplySystemsDamage(damage);
+            ApplySystemsDamage(damage, calledShot);
 
             if (HeavyGearManager.Transport.IsConnected)
                 HeavyGearManager.SendTargetPacket(
                     HeavyGearManager.Player(PlayerIndex).Units.IndexOf(this));
         }
 
+        /// <summary>
+        /// Rolls an extra, independent Systems Damage Table result without reapplying
+        /// hull/armor damage -- used by Weapon.Haywire, which rolls the table twice on a
+        /// Light or Heavy hit instead of once.
+        /// </summary>
+        public void ApplyBonusSystemsDamage(DamageType damage)
+        {
+            ApplySystemsDamage(damage, null);
+        }
+
         #endregion
 
         #region Apply Systems Damage
 
-        private void ApplySystemsDamage(DamageType damage)
+        private void ApplySystemsDamage(DamageType damage, VehicleSystem? calledShot)
         {
             if (damage == DamageType.Overkill || damage == DamageType.None)
                 return;
 
-            int damageTable = Dice.Roll(1, 5);
+            int damageTable = Dice.RollDie();
+            if (damageTable == 6)
+            {
+                if (calledShot.HasValue)
+                    //A called shot upgrades a roll of 6 into a second way to hit the
+                    //called system, instead of the normal "roll twice" result
+                    damageTable = (int)calledShot.Value + 1;
+                else
+                {
+                    ApplySystemsDamage(damage, null);
+                    ApplySystemsDamage(damage, null);
+                    return;
+                }
+            }
 
             //Fire Control
             if (damageTable == 1)
@@ -1032,7 +1277,8 @@ namespace HeavyGear.GameLogic
                 }
                 else if (damage == DamageType.Heavy)
                 {
-                    crew.Count -= 1;
+                    int casualties = Math.Max(1, (int)Math.Ceiling(crew.Count * 0.10));
+                    crew.Count = Math.Max(0, crew.Count - casualties);
                     HeavyGearManager.MessageLogAdd(Name + " suffers crew casualties");
                     if (crew.Count == 0)
                         Destroy();
@@ -1265,9 +1511,10 @@ namespace HeavyGear.GameLogic
                     topSpeed = 0;
                     break;
                 case 6:
-                    //Crew compartment failure
+                    //Catastrophic crew compartment failure
                     HeavyGearManager.MessageLogAdd(Name + " suffers crew compartment failure");
-                    crew.Count--;
+                    int catastrophicCasualties = Math.Max(1, (int)Math.Ceiling(crew.Count * 0.75));
+                    crew.Count = Math.Max(0, crew.Count - catastrophicCasualties);
                     if (crew.Count == 0)
                         Destroy();
                     break;

@@ -56,13 +56,22 @@ namespace HeavyGear.GameLogic
 
             if (unit.Weapons.Count > 0)
             {
-                Weapon weapon = unit.Weapons[unit.Weapon];
                 int range = HeavyGearManager.Map.GetRange(unit.MapPosition, target.MapPosition);
 
-                if (range <= weapon.Range * 8 && HeavyGearManager.Map.CheckLOS(unit, target))
+                if (HeavyGearManager.Map.CheckLOS(unit, target))
                 {
-                    unit.Attack(target);
-                    return;
+                    int usableWeaponIndex = FindUsableWeapon(unit, range);
+                    if (usableWeaponIndex >= 0)
+                    {
+                        unit.Weapon = usableWeaponIndex;
+                        unit.Attack(target);
+                        return;
+                    }
+
+                    // Target is in range/LOS but no weapon can currently fire -- reload
+                    // instead of wandering off, so the unit can attack next activation.
+                    if (unit.Reload())
+                        return;
                 }
             }
 
@@ -84,6 +93,30 @@ namespace HeavyGear.GameLogic
                 unit.MoveUnit(HeavyGearManager.Map.GetMovePath(unit.MapPosition, bestTile.MapPosition));
             else
                 unit.IsTurn = false;
+        }
+
+        /// <summary>
+        /// Returns the index of a weapon on the unit that has ammo remaining and can
+        /// reach the given range, preferring the currently selected weapon. Returns -1
+        /// if no weapon can currently fire, so callers can fall back to moving/ending
+        /// the turn instead of calling Attack() with a weapon that can't resolve
+        /// (Vehicle.Attack() no-ops on empty ammo without consuming the unit's turn,
+        /// which would otherwise leave the unit eligible for selection forever).
+        /// </summary>
+        private static int FindUsableWeapon(Unit unit, int range)
+        {
+            Weapon current = unit.Weapons[unit.Weapon];
+            if (current.CurrentAmmo > 0 && range <= current.Range * 8)
+                return unit.Weapon;
+
+            for (int i = 0; i < unit.Weapons.Count; i++)
+            {
+                Weapon weapon = unit.Weapons[i];
+                if (weapon.CurrentAmmo > 0 && range <= weapon.Range * 8)
+                    return i;
+            }
+
+            return -1;
         }
 
         private static Unit FindNearestEnemy(Unit unit)

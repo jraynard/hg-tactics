@@ -40,6 +40,8 @@ namespace HeavyGear.GameScreens
         {
             "Move",
             "Attack",
+            "Called Shot",
+            "Reload",
             "Observe",
             "Rally",
             "End Turn"
@@ -49,6 +51,8 @@ namespace HeavyGear.GameScreens
         {
             "Move",
             "Attack",
+            "Called Shot",
+            "Reload",
             "Observe",
             "Acquire",
             "Shift Speed",
@@ -66,6 +70,8 @@ namespace HeavyGear.GameScreens
         {
             "Move the unit",
             "Attack a target unit within line of sight",
+            "Declare a called shot against a specific system before attacking",
+            "Refill the selected weapon's ammunition",
             "Observes a target within LOS for indirect or guided weapon fire",
             "Attempt to recover squad morale",
             "End your side's turn"
@@ -75,12 +81,23 @@ namespace HeavyGear.GameScreens
         {
             "Move the unit",
             "Attack a target unit within line of sight",
+            "Declare a called shot against a specific system before attacking",
+            "Refill the selected weapon's ammunition",
             "Observes a target within LOS for indirect or guided weapon fire",
             "Acquire a target using active sensors",
             "Shift from Combat Speed to Top Speed or vice versa",
             "Activate/Deactivate active sensors for this unit",
             "Attempt to recover squad morale",
             "End your side's turn"
+        };
+
+        static readonly string[] CalledShotSystems = new string[]
+        {
+            "Fire Control",
+            "Structure",
+            "Crew",
+            "Movement",
+            "Auxiliary"
         };
 
         static readonly string[] SideActionsInfo = new string[]
@@ -138,6 +155,16 @@ namespace HeavyGear.GameScreens
         /// Shows a list of weapons for a selected unit
         /// </summary>
         bool showWeaponMenu = false;
+        /// <summary>
+        /// When true, confirming the weapon menu continues into attackMode instead of
+        /// deselecting the unit -- set when the weapon menu was opened from the Attack
+        /// action so multi-weapon units get a weapon-selection step before targeting.
+        /// </summary>
+        bool weaponMenuThenAttack = false;
+        /// <summary>
+        /// Shows a list of systems to declare a called shot against, before attacking.
+        /// </summary>
+        bool showCalledShotMenu = false;
         /// <summary>
         /// Shows the side action menu, when user presses a on a hex with no unit
         /// </summary>
@@ -889,12 +916,26 @@ namespace HeavyGear.GameScreens
                                 moveMode = true;
                                 break;
                             case 1:
-                                attackMode = true;
+                                if (activeUnit.Weapons.Count > 1)
+                                {
+                                    showWeaponMenu = true;
+                                    weaponMenuThenAttack = true;
+                                    selectedButton = activeUnit.Weapon;
+                                }
+                                else
+                                    attackMode = true;
                                 break;
                             case 2:
-                                observeMode = true;
+                                showCalledShotMenu = true;
+                                selectedButton = 0;
                                 break;
                             case 3:
+                                activeUnit.Reload();
+                                break;
+                            case 4:
+                                observeMode = true;
+                                break;
+                            case 5:
                                 if (activeUnit.UnitType == UnitType.Infantry)
                                 {
                                     if (activeUnit.IsSquadLeader)
@@ -905,22 +946,22 @@ namespace HeavyGear.GameScreens
                                 else
                                     acquireMode = true;
                                 break;
-                            case 4:
+                            case 6:
                                 if (activeUnit.UnitType == UnitType.Infantry)
                                     activeUnit.IsTurn = false;
                                 else
                                     ((Vehicle)activeUnit).ChangeSpeed();
                                 break;
-                            case 5:
+                            case 7:
                                 ((Vehicle)activeUnit).ToggleSensors();
                                 break;
-                            case 6:
+                            case 8:
                                 if (activeUnit.IsSquadLeader)
                                     HeavyGearManager.ActivePlayer.Squads[activeUnit.SquadIndex].Rally();
                                 else
                                     HeavyGearManager.MessageLogAdd(activeUnit.Name + " is not the squad leader.");
                                 break;
-                            case 7:
+                            case 9:
                                 HeavyGearManager.EndTurn();
                                 break;
                         }
@@ -1127,8 +1168,90 @@ namespace HeavyGear.GameScreens
                         || Input.MouseLeftButtonJustPressed)
                     {
                         showWeaponMenu = false;
-                        activeUnit = null;
                         inputTimeOut = true;
+                        if (weaponMenuThenAttack)
+                        {
+                            weaponMenuThenAttack = false;
+                            attackMode = true;
+                        }
+                        else
+                            activeUnit = null;
+                    }
+                }
+                #endregion
+
+                return false;
+            }
+            #endregion
+
+            #region CalledShotMenu
+            if (showCalledShotMenu)
+            {
+                #region Display
+                int NumberOfSystems = CalledShotSystems.Length;
+                int xPos = BaseGame.XToRes(410);
+                int yPos = BaseGame.YToRes(210);
+                int buttonWidth = BaseGame.XToRes(206);
+                int buttonHeight = BaseGame.YToRes(56);
+
+                for (int i = 0; i < NumberOfSystems; i++)
+                {
+                    bool selected = (i == selectedButton);
+
+                    Rectangle renderRect = new Rectangle(xPos, yPos + buttonHeight * i, buttonWidth, buttonHeight);
+                    if (selected)
+                        BaseGame.UI.MenuUI.RenderOnScreen(renderRect, UIRenderer.MenuItemSelectGfxRect);
+                    else
+                        BaseGame.UI.MenuUI.RenderOnScreen(renderRect, UIRenderer.MenuItemGfxRect);
+
+                    if (Input.MouseInBox(renderRect))
+                        mouseIsOverButton = i;
+
+                    TextureFont.WriteTextCentered(xPos + BaseGame.XToRes(100), yPos + buttonHeight * i + BaseGame.YToRes(30), CalledShotSystems[i]);
+                }
+                #endregion
+
+                #region Input
+                if (!ignoreMouse && mouseIsOverButton >= 0)
+                    selectedButton = mouseIsOverButton;
+                if (!inputTimeOut)
+                {
+                    if (Input.GamePadUpJustPressed || Input.KeyboardUpJustPressed)
+                    {
+                        Sound.Play(Sound.Sounds.ButtonClick);
+                        selectedButton = (selectedButton + NumberOfSystems - 1) % NumberOfSystems;
+                    }
+                    else if (Input.GamePadDownJustPressed || Input.KeyboardDownJustPressed)
+                    {
+                        Sound.Play(Sound.Sounds.ButtonClick);
+                        selectedButton = (selectedButton + 1) % NumberOfSystems;
+                    }
+
+                    if ((Input.MouseLeftButtonJustPressed && mouseIsOverButton >= 0) ||
+                        Input.GamePadAJustPressed || Input.KeyboardSpaceJustPressed)
+                    {
+                        showCalledShotMenu = false;
+                        inputTimeOut = true;
+                        activeUnit.CalledShotTarget = (VehicleSystem)selectedButton;
+
+                        if (activeUnit.Weapons.Count > 1)
+                        {
+                            showWeaponMenu = true;
+                            weaponMenuThenAttack = true;
+                            selectedButton = activeUnit.Weapon;
+                        }
+                        else
+                            attackMode = true;
+
+                        Sound.Play(Sound.Sounds.ButtonClick);
+                        return false;
+                    }
+
+                    if (Input.GamePadBJustPressed || Input.GamePadBackJustPressed ||
+                        Input.KeyboardEscapeJustPressed || Input.MouseRightButtonJustPressed)
+                    {
+                        inputTimeOut = true;
+                        showCalledShotMenu = false;
                     }
                 }
                 #endregion
@@ -1605,6 +1728,9 @@ namespace HeavyGear.GameScreens
             if (attackMode || observeMode || acquireMode)
             {
                 TextureFont.WriteText(BaseGame.XToRes1600(700), BaseGame.YToRes1200(50), "Select Target");
+                if (attackMode && activeUnit.CalledShotTarget.HasValue)
+                    TextureFont.WriteText(BaseGame.XToRes1600(700), BaseGame.YToRes1200(75),
+                        "Called Shot: " + CalledShotSystems[(int)activeUnit.CalledShotTarget.Value]);
 
                 Weapon weaponToUse = activeUnit.Weapons[activeUnit.Weapon];
 
@@ -1757,6 +1883,7 @@ namespace HeavyGear.GameScreens
                         foreach (HexTile tile in highlightedTiles)
                             tile.Highlight = false;
                         attackMode = observeMode = acquireMode = false;
+                        activeUnit.CalledShotTarget = null;
                         activeUnit = null;
                         LOSArea = null;
                         inputTimeOut = true;

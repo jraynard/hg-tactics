@@ -105,7 +105,7 @@ namespace HeavyGear.Helpers
             return result;
         }
         /// <summary>
-        /// 
+        ///
         /// </summary>
         /// <param name="min"></param>
         /// <param name="max"></param>
@@ -114,6 +114,20 @@ namespace HeavyGear.Helpers
         {
             generator = new Random(DateTime.Now.Millisecond);
             int result = generator.Next(min, max);
+            generator = null;
+            return result;
+        }
+        /// <summary>
+        /// Rolls a single die and returns a value from 1 to 6 inclusive. Distinct from
+        /// Roll(int,int)/Roll(), which use Random.Next's exclusive upper bound and so can
+        /// never actually return their max value -- existing callers rely on that
+        /// (e.g. Roll(0, Weapons.Count) picking a valid array index), so this is a separate
+        /// method rather than a fix to those, to avoid changing behavior anywhere else.
+        /// </summary>
+        public static int RollDie()
+        {
+            generator = new Random(DateTime.Now.Millisecond);
+            int result = generator.Next(1, 7);
             generator = null;
             return result;
         }

@@ -84,7 +84,11 @@ namespace HeavyGear.GameLogic
         private bool haywire = false;
         private bool incendiary = false;
         private bool indirectFire = false;
-        private int areaEffect = 0;
+        /// <summary>
+        /// Area-of-effect blast radius in hexes; -1 means this weapon has no area
+        /// effect. 0 is a valid AE radius (blast affects only the target's own hex).
+        /// </summary>
+        private int areaEffect = -1;
         private int minimumRange = 0;
         private int damageLostPerRangeBand = 0;
         #endregion

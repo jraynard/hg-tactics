@@ -98,7 +98,6 @@ namespace HeavyGear.GameLogic
             for(int i = 0; i < units.Count ; i++)
             {
                 threatValue += units[i].ThreatValue;
-                moraleThreshold += units[i].Skill;
                 if (units[i].IsSquadLeader)
                     squadLeader = i;
             }
@@ -111,7 +110,7 @@ namespace HeavyGear.GameLogic
             foreach (Unit unit in units)
                 moraleThreshold += unit.Skill;
 
-            moraleThreshold /= (units.Count + 1);
+            moraleThreshold /= units.Count;
 
             foreach (Unit unit in units)
             {

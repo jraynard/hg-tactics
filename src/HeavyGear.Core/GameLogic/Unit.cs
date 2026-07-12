@@ -38,6 +38,18 @@ namespace HeavyGear.GameLogic
         Heavy,
         Overkill
     }
+    /// <summary>
+    /// The five branches of the Systems Damage Table, in the table's own 1-5 order
+    /// (used as (int)value + 1 when resolving which branch a roll hits).
+    /// </summary>
+    public enum VehicleSystem
+    {
+        FireControl,
+        Structure,
+        Crew,
+        Movement,
+        Auxiliary
+    }
 
     public static class Facing
     {
@@ -183,6 +195,12 @@ namespace HeavyGear.GameLogic
         /// </summary>
         private int weapon;
         /// <summary>
+        /// The system to call a shot against on this unit's next attack, chosen via the
+        /// Called Shot menu. Null means the next attack rolls the Systems Damage Table
+        /// normally. Consumed (reset to null) as soon as an attack is declared.
+        /// </summary>
+        private VehicleSystem? calledShotTarget;
+        /// <summary>
         /// How many Hex this unit has moved in this or last turn
         /// </summary>
         private int hexesMoved;
@@ -221,6 +239,17 @@ namespace HeavyGear.GameLogic
         private Unit targetedUnit;
         private DamageType damageToApply;
         private int infantryDamage = 0;
+        /// <summary>
+        /// Set by a Haywire-trait weapon's attack (Weapon.Haywire) when the pending hit is
+        /// Light or Heavy -- causes the target's Systems Damage Table roll to happen twice
+        /// once damageToApply is actually applied (see Vehicle.ApplyDamage).
+        /// </summary>
+        private bool haywireHit = false;
+        /// <summary>
+        /// The called-shot system (if any) declared for the attack whose damage is still
+        /// pending application -- consumed once damageToApply is applied (see Vehicle.ApplyDamage).
+        /// </summary>
+        private VehicleSystem? pendingCalledShot;
         private bool destroyed = false;
 
         private List<Projectile> projectiles = new List<Projectile>();
@@ -292,6 +321,31 @@ namespace HeavyGear.GameLogic
             set
             {
                 damageToApply = value;
+            }
+        }
+        public bool HaywireHit
+        {
+            set
+            {
+                haywireHit = value;
+            }
+        }
+        public VehicleSystem? PendingCalledShot
+        {
+            set
+            {
+                pendingCalledShot = value;
+            }
+        }
+        public VehicleSystem? CalledShotTarget
+        {
+            get
+            {
+                return calledShotTarget;
+            }
+            set
+            {
+                calledShotTarget = value;
             }
         }
         public int UnitIndex
@@ -722,7 +776,12 @@ namespace HeavyGear.GameLogic
                             if (targetedUnit.UnitType == UnitType.Infantry)
                                 targetedUnit.ApplyDamage(infantryDamage);
                             else
-                                targetedUnit.ApplyDamage(damageToApply);
+                            {
+                                ((Vehicle)targetedUnit).ApplyDamage(damageToApply, pendingCalledShot);
+                                //Haywire weapons roll on the Systems Damage Table a second time
+                                if (haywireHit && (damageToApply == DamageType.Light || damageToApply == DamageType.Heavy))
+                                    ((Vehicle)targetedUnit).ApplyBonusSystemsDamage(damageToApply);
+                            }
                         }
                         else
                             targetedUnit = null;
@@ -731,6 +790,8 @@ namespace HeavyGear.GameLogic
                         targetedUnit = null;
                         damageToApply = DamageType.None;
                         infantryDamage = 0;
+                        haywireHit = false;
+                        pendingCalledShot = null;
                     }
                 }
                 if (moving)
@@ -1008,6 +1069,26 @@ namespace HeavyGear.GameLogic
         }
         #endregion
 
+        #region Reload
+        /// <summary>
+        /// Refills the currently selected weapon's ammunition to its maximum and consumes
+        /// this unit's action. Unlimited uses per battle -- there's no formal reload action
+        /// in the source rules to port faithfully, so this is a codebase-original mechanic
+        /// added so a weapon running dry doesn't permanently take a unit out of the fight.
+        /// </summary>
+        public virtual bool Reload()
+        {
+            if (weapons.Count == 0)
+                return false;
+
+            Weapon weaponToReload = weapons[weapon];
+            weaponToReload.CurrentAmmo = weaponToReload.Ammunition;
+            HeavyGearManager.MessageLogAdd(name + " reloads " + weaponToReload.Name);
+            actionsUsed++;
+            return true;
+        }
+        #endregion
+
         #region Start Turn
         public virtual void StartTurn()
         {
@@ -1023,6 +1104,7 @@ namespace HeavyGear.GameLogic
             observedUnit = null;
             taggedUnit = null;
             targetedUnit = null;
+            calledShotTarget = null;
         }
         #endregion
 
