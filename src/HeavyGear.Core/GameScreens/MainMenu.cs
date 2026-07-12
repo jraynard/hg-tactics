@@ -28,14 +28,24 @@ namespace HeavyGear.GameScreens
     class MainMenu : IGameScreen
     {
         #region Constants
+        static readonly string[] ButtonLabels = new string[]
+            {
+                "Network",
+                "Local",
+                "Credits",
+                "Exit",
+                "Map Editor",
+                "Skirmish"
+            };
+
         static readonly Rectangle[] ButtonRects = new Rectangle[]
             {
-                new Rectangle(80, 410, 215, 30),
-                new Rectangle(80, 455, 150, 30),
-                new Rectangle(80, 500, 150, 30),
-                new Rectangle(80, 545, 160, 30),
-                new Rectangle(80, 590, 160, 30),
-                new Rectangle(80, 635, 160, 30)
+                new Rectangle(80, 395, 215, 30),
+                new Rectangle(80, 435, 150, 30),
+                new Rectangle(80, 475, 150, 30),
+                new Rectangle(80, 515, 160, 30),
+                new Rectangle(80, 555, 160, 30),
+                new Rectangle(80, 595, 160, 30)
             };
 
         const int NumberOfButtons = 6;
@@ -120,10 +130,10 @@ namespace HeavyGear.GameScreens
                 // Is this button currently selected?
                 bool selected = num == selectedButton;
 
-                Rectangle renderRect = new Rectangle( 
+                Rectangle renderRect = new Rectangle(
                     BaseGame.ResolutionRect.X + BaseGame.XToRes(49),
-                    BaseGame.YToRes(ButtonRects[num].Y + 10),
-                    BaseGame.XToRes(32), 
+                    BaseGame.YToRes(ButtonRects[num].Y + 8),
+                    BaseGame.XToRes(32),
                     BaseGame.YToRes(32));
                 Rectangle mouseRect = new Rectangle(renderRect.X, BaseGame.YToRes(ButtonRects[num].Y), BaseGame.XToRes(300), BaseGame.YToRes(32));
 
@@ -134,19 +144,14 @@ namespace HeavyGear.GameScreens
                 if (selected)
                     BaseGame.UI.MenuUI.RenderOnScreen(renderRect, UIRenderer.ArrowGfxRect, Color.Black, MathHelper.ToRadians(90.0f));
                     //BaseGame.UI.Selection.RenderOnScreen(renderRect);
+
+                // Every label is hand-drawn (crisp at any resolution) rather than
+                // baked into the menu texture, which used to blur when scaled up.
+                TextureFont.WriteText(
+                    BaseGame.ResolutionRect.X + BaseGame.XToRes(75),
+                    BaseGame.YToRes(ButtonRects[num].Y + 4),
+                    ButtonLabels[num]);
             }
-
-            // Draw label for Map Editor button (not baked into menu texture)
-            TextureFont.WriteText(
-                BaseGame.ResolutionRect.X + BaseGame.XToRes(75),
-                BaseGame.YToRes(ButtonRects[4].Y + 6),
-                "Map Editor");
-
-            // Draw label for Skirmish button (not baked into menu texture)
-            TextureFont.WriteText(
-                BaseGame.ResolutionRect.X + BaseGame.XToRes(75),
-                BaseGame.YToRes(ButtonRects[5].Y + 6),
-                "Skirmish");
 
             if (!ignoreMouse && mouseIsOverButton >= 0)
                 selectedButton = mouseIsOverButton;
