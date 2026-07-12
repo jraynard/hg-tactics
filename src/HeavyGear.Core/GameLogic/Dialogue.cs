@@ -22,10 +22,10 @@ namespace HeavyGear.GameLogic
     {
         public static readonly DialogueLine[] SkirmishIntro = new DialogueLine[]
         {
-            new DialogueLine("Command", "We've got a raiding party inside the perimeter. Rifles and one Gear, moving in from the ridge.", UIRenderer.PortraitInfantryGfxRect, false),
-            new DialogueLine("Pilot", "Copy that. Powering up now, I'll hold the line.", UIRenderer.PortraitHunterGfxRect, true),
-            new DialogueLine("Command", "Watch that Gear -- it's the one that hit the depot last week. Don't underestimate it.", UIRenderer.PortraitInfantryGfxRect, false),
-            new DialogueLine("Pilot", "Understood. Moving out.", UIRenderer.PortraitHunterGfxRect, true),
+            new DialogueLine("Command", "We've got a raiding party inside the perimeter. Rifles and one Gear, moving in from the ridge.", UIRenderer.PortraitInfantryGfxRect),
+            new DialogueLine("Pilot", "Copy that. Powering up now, I'll hold the line.", UIRenderer.PortraitHunterGfxRect),
+            new DialogueLine("Command", "Watch that Gear -- it's the one that hit the depot last week. Don't underestimate it.", UIRenderer.PortraitInfantryGfxRect),
+            new DialogueLine("Pilot", "Understood. Moving out.", UIRenderer.PortraitHunterGfxRect),
         };
     }
 }

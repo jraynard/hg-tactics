@@ -23,14 +23,12 @@ namespace HeavyGear.GameLogic
         public string Speaker;
         public string Text;
         public Rectangle PortraitRect;
-        public bool PortraitOnRight;
 
-        public DialogueLine(string speaker, string text, Rectangle portraitRect, bool portraitOnRight = false)
+        public DialogueLine(string speaker, string text, Rectangle portraitRect)
         {
             Speaker = speaker;
             Text = text;
             PortraitRect = portraitRect;
-            PortraitOnRight = portraitOnRight;
         }
     }
 }

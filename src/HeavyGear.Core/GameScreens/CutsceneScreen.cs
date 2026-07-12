@@ -9,6 +9,7 @@
 
 #region Using directives
 using System;
+using System.Collections.Generic;
 using HeavyGear.Graphics;
 using HeavyGear.GameLogic;
 using Microsoft.Xna.Framework;
@@ -52,19 +53,33 @@ namespace HeavyGear.GameScreens
             float alpha = Math.Min(lineTimeMs / FadeInDurationMs, 1.0f);
             float bobOffset = (float)Math.Sin(lineTimeMs / BobPeriodMs * MathHelper.TwoPi) * BobAmplitudePixels;
 
-            int portraitSize = BaseGame.XToRes(200);
-            int portraitX = line.PortraitOnRight
-                ? BaseGame.ResolutionRect.Right - portraitSize - BaseGame.XToRes(60)
-                : BaseGame.ResolutionRect.X + BaseGame.XToRes(60);
-            int portraitY = BaseGame.YToRes(380) + (int)bobOffset;
+            int centerX = BaseGame.ResolutionRect.Center.X;
+            int portraitSize = BaseGame.XToRes(180);
+            int maxTextWidth = BaseGame.XToRes(700);
+            int lineSpacing = TextureFont.Height + BaseGame.YToRes(6);
 
-            Rectangle portraitRect = new Rectangle(portraitX, portraitY, portraitSize, portraitSize);
+            List<string> wrappedText = WrapText(line.Text, maxTextWidth);
+
+            // Lay the whole block out from its total height so it's always
+            // vertically centered and never runs past the bottom of the screen,
+            // regardless of how many lines the text wraps to.
+            int blockHeight = portraitSize + BaseGame.YToRes(20) + TextureFont.Height +
+                BaseGame.YToRes(10) + wrappedText.Count * lineSpacing;
+            int blockTop = BaseGame.ResolutionRect.Center.Y - blockHeight / 2;
+
+            int portraitY = blockTop + (int)bobOffset;
+            Rectangle portraitRect = new Rectangle(centerX - portraitSize / 2, portraitY, portraitSize, portraitSize);
             BaseGame.UI.Portrait.RenderOnScreen(portraitRect, line.PortraitRect, Color.White * alpha, false);
 
-            int textX = BaseGame.ResolutionRect.X + BaseGame.XToRes(80);
-            int textY = BaseGame.YToRes(600);
-            TextureFont.WriteText(textX, textY, line.Speaker, Color.Orange * alpha);
-            TextureFont.WriteText(textX, textY + BaseGame.YToRes(24), line.Text, Color.White * alpha);
+            int speakerY = blockTop + portraitSize + BaseGame.YToRes(20);
+            TextureFont.WriteTextCentered(centerX, speakerY, line.Speaker, Color.Orange * alpha, 1.0f);
+
+            int textY = speakerY + TextureFont.Height + BaseGame.YToRes(10);
+            foreach (string textLine in wrappedText)
+            {
+                TextureFont.WriteTextCentered(centerX, textY, textLine, Color.White * alpha, 1.0f);
+                textY += lineSpacing;
+            }
 
             if (Input.KeyboardEscapeJustPressed)
             {
@@ -99,6 +114,31 @@ namespace HeavyGear.GameScreens
 
             completed = true;
             onComplete();
+        }
+
+        static List<string> WrapText(string text, int maxWidth)
+        {
+            List<string> lines = new List<string>();
+            string current = "";
+
+            foreach (string word in text.Split(' '))
+            {
+                string candidate = current.Length == 0 ? word : current + " " + word;
+                if (current.Length > 0 && TextureFont.GetTextWidth(candidate) > maxWidth)
+                {
+                    lines.Add(current);
+                    current = word;
+                }
+                else
+                {
+                    current = candidate;
+                }
+            }
+
+            if (current.Length > 0)
+                lines.Add(current);
+
+            return lines;
         }
     }
 }
