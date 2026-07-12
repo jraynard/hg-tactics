@@ -54,7 +54,12 @@ namespace HeavyGear.GameLogic
                 return;
             }
 
-            if (unit.Weapons.Count > 0)
+            // Only attempt to attack/reload if this activation's action hasn't
+            // been spent yet -- mirrors the human action menu's gating on
+            // !HasUsedActions. Without this, a stationary unit (HasMoved never
+            // flips true for infantry that don't move) can attack and reload
+            // forever, since Reload() has unlimited uses per battle.
+            if (!unit.HasUsedActions && unit.Weapons.Count > 0)
             {
                 int range = HeavyGearManager.Map.GetRange(unit.MapPosition, target.MapPosition);
 

@@ -114,11 +114,11 @@ namespace HeavyGear.GameScreens
         /// <summary>
         /// the percentage of textures that have been loaded
         /// </summary>
-        static int loadProgress = 0;
+        int loadProgress = 0;
         /// <summary>
         /// Set to true once all textures are loaded by resource thread
         /// </summary>
-        static bool resourcesLoaded = false;
+        bool resourcesLoaded = false;
         /// <summary>
         /// Used for calibrating camera movement based on fps
         /// </summary>
