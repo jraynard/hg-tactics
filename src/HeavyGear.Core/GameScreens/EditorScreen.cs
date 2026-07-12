@@ -80,6 +80,13 @@ namespace HeavyGear.GameScreens
                 HeavyGearManager.Map.LoadBackground();
                 HeavyGearManager.Map.ResetScreenPositions();
             }
+
+            // Map.Draw(editorMode: true) always renders the hex grid overlay,
+            // which normally only gets loaded via GameScreen's lazy load steps.
+            // Reaching the editor without ever having started a battle first
+            // leaves this null, so load it here too if needed.
+            if (BaseGame.UI.Hex == null)
+                BaseGame.UI.Hex = new Texture("Hexes.png");
         }
         #endregion
 
